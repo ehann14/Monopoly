@@ -1,5 +1,6 @@
 @php
     $players = $room->players()->get();
+    $chaosOn = (bool) optional($room->gmState)->chaos_mode;
 @endphp
 
 <div id="gmPanel" style="display:none; position:fixed; top:0; right:0; width:350px; height:100vh; background:#fff; box-shadow:-2px 0 10px rgba(0,0,0,0.2); z-index:9999; overflow-y:auto; padding:20px; font-family:system-ui;">
@@ -93,39 +94,51 @@
 </div>
 
 <script>
+let gmChaosOn = @json($chaosOn);
+
 function showGmTab(tabName) {
     document.querySelectorAll('.gm-tab-content').forEach(el => el.style.display = 'none');
     document.getElementById('gm-tab-' + tabName).style.display = 'block';
 }
 
+// Ambil state terbaru dari server tanpa reload halaman (fungsi dari game.blade.php).
+async function gmRefresh() {
+    if (typeof window.refreshGameState === 'function') {
+        await window.refreshGameState();
+    } else {
+        location.reload();
+    }
+}
+
+async function gmPost(path, payload) {
+    const code = "{{ $room->code }}";
+    const response = await fetch(`/gm/${code}/${path}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            'X-CSRF-TOKEN': '{{ csrf_token() }}',
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+        },
+        body: JSON.stringify(payload)
+    });
+    const body = await response.json().catch(() => ({}));
+    return { ok: response.ok, body };
+}
+
 async function submitGmAction(e, type) {
     e.preventDefault();
     const form = e.target;
-    const data = new FormData(form);
-    const code = "{{ $room->code }}";
-    
-    let url = `/gm/${code}/`;
-    if (type === 'money') url += 'money';
-    if (type === 'dice') url += 'dice';
-    if (type === 'move') url += 'move';
+    const payload = Object.fromEntries(new FormData(form));
 
     try {
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                'Content-Type': 'application/json',
-                'Accept': 'application/json'
-            },
-            body: JSON.stringify(Object.fromEntries(data))
-        });
-        
-        if (response.ok) {
+        const { ok, body } = await gmPost(type, payload);
+        if (ok) {
+            form.reset();
+            await gmRefresh();
             alert('Berhasil!');
-            location.reload(); // Refresh untuk update state
         } else {
-            const err = await response.json();
-            alert('Gagal: ' + JSON.stringify(err));
+            alert('Gagal: ' + (body.message || JSON.stringify(body)));
         }
     } catch (err) {
         console.error(err);
@@ -134,18 +147,18 @@ async function submitGmAction(e, type) {
 }
 
 async function toggleChaos() {
-    const code = "{{ $room->code }}";
     try {
-        await fetch(`/gm/${code}/chaos`, {
-            method: 'POST',
-            headers: {
-                'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                'Content-Type': 'application/json',
-                'Accept': 'application/json'
-            },
-            body: JSON.stringify({ enabled: true }) // Bisa ditambah logic toggle
-        });
-        alert('Chaos mode toggled');
-    } catch (e) { console.error(e); }
+        const { ok, body } = await gmPost('chaos', { enabled: !gmChaosOn });
+        if (ok) {
+            gmChaosOn = !gmChaosOn;
+            await gmRefresh();
+            alert('Chaos mode ' + (gmChaosOn ? 'aktif' : 'nonaktif'));
+        } else {
+            alert('Gagal: ' + (body.message || JSON.stringify(body)));
+        }
+    } catch (e) {
+        console.error(e);
+        alert('Terjadi kesalahan jaringan.');
+    }
 }
 </script>
