@@ -41,8 +41,9 @@ Route::middleware('auth')->group(function () {
     });
 
     // Game Master Routes
-    Route::prefix('gm/{room:code}')->name('gm.')->group(function () {
-        Route::post('/enable', [GameMasterController::class, 'enableGmMode'])->name('enable'); // FIX: Route ini ditambahkan
+    // Hanya akun owner (middleware 'owner' -> 404 untuk selain owner) yang juga anggota room tersebut (Gate 'gameMaster').
+    Route::prefix('gm/{room:code}')->middleware('owner')->name('gm.')->group(function () {
+        Route::post('/enable', [GameMasterController::class, 'enableGmMode'])->name('enable');
         Route::post('/money', [GameMasterController::class, 'adjustMoney'])->name('money');
         Route::post('/dice', [GameMasterController::class, 'setDice'])->name('dice');
         Route::post('/move', [GameMasterController::class, 'movePlayer'])->name('move');

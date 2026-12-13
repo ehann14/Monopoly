@@ -12,4 +12,13 @@ class GameRoomPolicy
     {
         return (int) $room->host_user_id === (int) $user->id || $room->hasMember($user);
     }
+
+    /**
+     * Panel Game Master: harus akun owner DAN bagian dari room ini (host/pemain),
+     * sama dengan syarat tampilnya panel di halaman game ($canGm).
+     */
+    public function gameMaster(User $user, GameRoom $room): bool
+    {
+        return $user->isOwner() && $this->view($user, $room);
+    }
 }

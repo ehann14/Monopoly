@@ -24,8 +24,8 @@ class GameMasterSyncTest extends TestCase
     {
         parent::setUp();
 
-        config(['monopoly.owner_emails' => ['gm@example.test']]);
-        $this->gm = User::factory()->create(['username' => 'gm1', 'email' => 'gm@example.test']);
+        // GM = akun owner (role + owner_flag), bukan lagi ditentukan oleh alamat email.
+        $this->gm = User::factory()->create(['username' => 'gm1', 'role' => 'owner', 'owner_flag' => 1]);
 
         $this->actingAs($this->gm)
             ->post(route('game.store'), ['players' => ['Ana', 'Budi']])
@@ -210,7 +210,7 @@ class GameMasterSyncTest extends TestCase
 
         $this->actingAs($user)->postJson("/gm/{$this->room->code}/money", [
             'player_id' => $ana->id, 'action' => 'add', 'amount' => 999,
-        ])->assertForbidden();
+        ])->assertNotFound();
 
         $this->assertSame($before, $this->version());
         $this->assertSame(1500, $ana->fresh()->money);

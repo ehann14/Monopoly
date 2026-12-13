@@ -4,10 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\GamePlayer;
 use App\Models\GameRoom;
-use App\Models\User;
 use App\Services\GameMasterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class GameMasterController extends Controller
@@ -17,27 +17,26 @@ class GameMasterController extends Controller
     ) {
     }
 
-    private function ensureOwner(User $user): void
+    /**
+     * Akses owner sudah dijaga middleware 'owner' di route; di sini dipastikan owner
+     * adalah anggota room yang dituju (policy GameRoomPolicy::gameMaster).
+     */
+    private function authorizeGm(GameRoom $room): void
     {
-        // Menggunakan konfigurasi email yang aman daripada hardcode
-        $ownerEmails = config('monopoly.owner_emails', ['admin123@gmail.com']);
-        
-        if (!in_array($user->email, $ownerEmails)) {
-            abort(403, 'Akses ditolak. Hanya Owner yang dapat menggunakan panel Game Master.');
-        }
+        Gate::authorize('gameMaster', $room);
     }
 
     public function enableGmMode(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
+        $this->authorizeGm($room);
         $this->gmService->enableGmMode($request->user(), $room);
         return response()->json(['message' => 'Game Master Mode diaktifkan.']);
     }
 
     public function adjustMoney(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
-        
+        $this->authorizeGm($room);
+
         $validated = $request->validate([
             'player_id' => ['required', 'integer', 'exists:game_players,id'],
             'action' => ['required', 'string', 'in:add,subtract,set'],
@@ -56,8 +55,8 @@ class GameMasterController extends Controller
 
     public function setDice(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
-        
+        $this->authorizeGm($room);
+
         $validated = $request->validate([
             'die1' => ['required', 'integer', 'min:1', 'max:6'],
             'die2' => ['required', 'integer', 'min:1', 'max:6'],
@@ -71,8 +70,8 @@ class GameMasterController extends Controller
 
     public function movePlayer(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
-        
+        $this->authorizeGm($room);
+
         $validated = $request->validate([
             'player_id' => ['required', 'integer', 'exists:game_players,id'],
             'tile_id' => ['required', 'integer', 'min:0', 'max:39'],
@@ -90,8 +89,8 @@ class GameMasterController extends Controller
 
     public function giveProperty(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
-        
+        $this->authorizeGm($room);
+
         $validated = $request->validate([
             'player_id' => ['required', 'integer', 'exists:game_players,id'],
             'tile_id' => ['required', 'integer', 'min:0', 'max:39'],
@@ -103,8 +102,8 @@ class GameMasterController extends Controller
 
     public function forceBuilding(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
-        
+        $this->authorizeGm($room);
+
         $validated = $request->validate([
             'player_id' => ['required', 'integer', 'exists:game_players,id'],
             'tile_id' => ['required', 'integer', 'min:0', 'max:39'],
@@ -117,8 +116,8 @@ class GameMasterController extends Controller
 
     public function changeTurn(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
-        
+        $this->authorizeGm($room);
+
         $validated = $request->validate([
             'next_player_id' => ['required', 'integer', 'exists:game_players,id'],
         ]);
@@ -129,7 +128,7 @@ class GameMasterController extends Controller
 
     public function toggleChaos(Request $request, GameRoom $room): JsonResponse
     {
-        $this->ensureOwner($request->user());
+        $this->authorizeGm($room);
         $enabled = filter_var($request->input('enabled'), FILTER_VALIDATE_BOOLEAN);
         $this->gmService->toggleChaosMode($request->user(), $room, $enabled);
         return response()->json(['message' => 'Chaos mode ' . ($enabled ? 'diaktifkan' : 'dinonaktifkan') . '.']);
