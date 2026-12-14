@@ -134,20 +134,15 @@ class GameStateService
         ]);
     }
 
+    /**
+     * Beri tahu semua klien di room bahwa state berubah (hanya nomor versi, lihat GameStateChanged).
+     * Tidak membangun snapshot sama sekali, dan tidak pernah menggagalkan aksi game bila broadcast gagal.
+     */
     public function broadcastState(GameRoom $room): void
     {
         try {
-            // Ambil host sebagai referensi untuk membuat snapshot publik
-            $host = $room->load('host')->host;
-            if (!$host) {
-                return;
-            }
-
-            $snapshot = $this->snapshot($room, $host);
-            
-            // Broadcast hanya versi dan event, bukan data sensitif
-            event(new GameStateChanged($room, $snapshot));
-        } catch (\Exception $e) {
+            event(new GameStateChanged($room));
+        } catch (\Throwable $e) {
             Log::warning('Broadcast failed: ' . $e->getMessage());
         }
     }

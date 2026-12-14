@@ -818,12 +818,40 @@
         return true;
     }
 
+    // ---- polling adaptif
+    // WebSocket tersambung: polling hanya jaring pengaman (event bisa terlewat). Tanpa WebSocket: sering.
+    // Gagal berturut-turut (jaringan/429): jeda digandakan sampai batas maksimum.
+    const POLL_LIVE_MS = 20000;
+    const POLL_FALLBACK_MS = 3000;
+    const POLL_MAX_MS = 30000;
+    let connMode = 'poll';
+    let pollFailures = 0;
+    let pollTimer = null;
+
+    function pollDelay() {
+        const base = connMode === 'live' ? POLL_LIVE_MS : POLL_FALLBACK_MS;
+        return Math.min(POLL_MAX_MS, base * Math.pow(2, Math.min(pollFailures, 4)));
+    }
+
+    function schedulePoll() {
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(async () => {
+            if (!document.hidden && !busy) await fetchState(false);
+            schedulePoll();
+        }, pollDelay());
+    }
+
     async function fetchState(force) {
         try {
-            const res = await fetch(config.urls.state, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
-            if (!res.ok) return;
-            applyState(await res.json(), force);
-        } catch (e) { /* abaikan, coba lagi pada polling berikutnya */ }
+            // Bukan paksa: kirim versi yang dipegang; server membalas {unchanged:true} bila belum ada perubahan.
+            const url = force ? config.urls.state : config.urls.state + '?since=' + encodeURIComponent(version);
+            const res = await fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' });
+            if (!res.ok) { pollFailures++; return; }
+            const data = await res.json();
+            if (pollFailures) { pollFailures = 0; schedulePoll(); }
+            if (data && data.unchanged) return;
+            applyState(data, force);
+        } catch (e) { pollFailures++; /* coba lagi pada polling berikutnya */ }
     }
     window.refreshGameState = () => fetchState(true);
 
@@ -890,6 +918,12 @@
         const c = $('conn');
         c.className = 'conn ' + mode;
         c.lastElementChild.textContent = mode === 'live' ? 'Live' : 'Polling';
+
+        if (mode === connMode) return;
+        connMode = mode;
+        schedulePoll(); // sesuaikan jeda polling dengan mode baru
+        // Baru tersambung (atau tersambung ulang): ambil perubahan yang mungkin terlewat selama terputus.
+        if (mode === 'live') fetchState(false);
     }
 
     function connectRealtime() {
@@ -897,18 +931,18 @@
         if (typeof window.Echo === 'undefined') return;
         try {
             window.Echo.private('game.' + ROOM_CODE)
+                // "Live" hanya bila channel privat benar-benar ter-subscribe (otorisasi lolos),
+                // bukan sekadar socket tersambung; Pusher mengulang subscribe otomatis saat tersambung ulang.
+                .subscribed(() => setConn('live'))
                 .listen('GameStateChanged', e => {
-                    // Snapshot yang di-broadcast dibuat untuk host (aksi tombol milik host),
-                    // jadi selalu ambil snapshot pribadi dari server.
-                    if (e && e.version > version) fetchState(true);
+                    // Event hanya membawa nomor versi; snapshot pribadi diambil dari server.
+                    if (e && e.version > version) fetchState(false);
                 })
                 .error(() => setConn('poll'));
             const conn = window.Echo.connector && window.Echo.connector.pusher && window.Echo.connector.pusher.connection;
             if (conn) {
-                conn.bind('connected', () => setConn('live'));
                 conn.bind('disconnected', () => setConn('poll'));
                 conn.bind('unavailable', () => setConn('poll'));
-                if (conn.state === 'connected') setConn('live');
             }
         } catch (e) { setConn('poll'); }
     }
@@ -958,8 +992,10 @@
     render();
     connectRealtime();
     maybeRunAi();
-    setInterval(() => { if (!document.hidden && !busy) fetchState(false); }, 3000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchState(false); });
+    schedulePoll();
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) { fetchState(false); schedulePoll(); }
+    });
 })();
 </script>
 </body>

@@ -61,6 +61,10 @@ return [
             ],
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                // Broadcast dikirim sinkron saat aksi pemain; batasi agar Reverb yang macet
+                // tidak membuat aksi pemain menggantung (bawaan Guzzle: tanpa batas waktu).
+                'connect_timeout' => (float) env('REVERB_CONNECT_TIMEOUT', 1),
+                'timeout' => (float) env('REVERB_TIMEOUT', 2),
             ],
         ],
 
