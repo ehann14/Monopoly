@@ -107,6 +107,14 @@ class GameController extends Controller
     {
         Gate::authorize('view', $room);
 
+        // Polling ringan: klien yang sudah memegang versi terbaru cukup diberi tahu "tidak ada perubahan"
+        // tanpa membangun snapshot (3 query + serialisasi). state_version dinaikkan oleh setiap aksi
+        // yang mengubah state game, jadi versi sama berarti snapshot-nya juga sama.
+        $since = $request->query('since');
+        if (is_numeric($since) && (int) $since === (int) $room->state_version) {
+            return response()->json(['unchanged' => true, 'version' => (int) $room->state_version]);
+        }
+
         return response()->json($state->snapshot($room, $request->user()));
     }
 
